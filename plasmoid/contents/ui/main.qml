@@ -39,12 +39,14 @@ PlasmoidItem {
     function setDimOpacity(value) {
         dimOpacity = Math.max(0, Math.min(90, value));
         if (dimOpacity > 0) dimEnabled = true;
-        call("SetOpacity", "i", [new DBus.int32(dimOpacity)], reply => {});
+        // The encoder treats the signature as one type covering the whole
+        // argument list, so it must be a struct: "(i)", not "i"
+        call("SetOpacity", "(i)", [dimOpacity], reply => {});
     }
 
     function setDimEnabled(enabled) {
         dimEnabled = enabled;
-        call("SetEnabled", "b", [new DBus.bool(enabled)], reply => {});
+        call("SetEnabled", "(b)", [enabled], reply => {});
     }
 
     DBus.DBusServiceWatcher {
@@ -54,8 +56,6 @@ PlasmoidItem {
         onRegisteredChanged: if (registered) root.refresh()
     }
 
-    onExpandedChanged: if (expanded) refresh()
-
     Plasmoid.icon: "brightness-low"
     Plasmoid.status: running ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
     toolTipMainText: i18n("Screen Dimmer")
@@ -63,29 +63,23 @@ PlasmoidItem {
         : dimEnabled ? i18n("%1% dim", dimOpacity)
         : i18n("Disabled")
 
-    Plasmoid.contextualActions: [
-        PlasmaCore.Action {
-            text: i18n("Enabled")
-            checkable: true
-            checked: root.dimEnabled
-            enabled: root.running
-            onTriggered: root.setDimEnabled(checked)
-        }
-    ]
+    preferredRepresentation: compactRepresentation
 
     // Left-click: popup, middle-click: toggle, scroll up: less dim
     compactRepresentation: MouseArea {
-        property bool wasExpanded: false
+        id: compact
+
+        property bool wasVisible: false
 
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
         hoverEnabled: true
         onEntered: root.refresh()
-        onPressed: mouse => wasExpanded = root.expanded
+        onPressed: mouse => wasVisible = popup.visible
         onClicked: mouse => {
             if (mouse.button === Qt.MiddleButton) {
                 root.setDimEnabled(!root.dimEnabled);
             } else {
-                root.expanded = !wasExpanded;
+                popup.visible = !wasVisible;
             }
         }
         onWheel: wheel => {
@@ -97,32 +91,77 @@ PlasmoidItem {
         Kirigami.Icon {
             anchors.fill: parent
             source: Plasmoid.icon
-            active: parent.containsMouse
+            active: compact.containsMouse
+        }
+
+        // Our own popup instead of the tray's shared one, which has a fixed
+        // 24x24 gridUnit minimum. Same window type and placement settings as
+        // the tray's AppletPopup, so it looks and positions natively.
+        PlasmaCore.PopupPlasmaWindow {
+            id: popup
+
+            visualParent: compact
+            popupDirection: switch (Plasmoid.location) {
+                case PlasmaCore.Types.TopEdge: return Qt.BottomEdge;
+                case PlasmaCore.Types.LeftEdge: return Qt.RightEdge;
+                case PlasmaCore.Types.RightEdge: return Qt.LeftEdge;
+                default: return Qt.TopEdge;
+            }
+            floating: Plasmoid.location === PlasmaCore.Types.Floating
+            margin: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersFloatingApplets)
+                ? Kirigami.Units.largeSpacing : 0
+            removeBorderStrategy: floating ? PlasmaCore.PopupPlasmaWindow.AtScreenEdges
+                : PlasmaCore.PopupPlasmaWindow.AtScreenEdges | PlasmaCore.PopupPlasmaWindow.AtPanelEdges
+            hideOnWindowDeactivate: true
+
+            // PlasmaWindow doesn't follow mainItem's size; drive it from content
+            width: row.implicitWidth + leftPadding + rightPadding
+            height: row.implicitHeight + topPadding + bottomPadding
+
+            onVisibleChanged: if (visible) {
+                root.refresh();
+                requestActivate();
+            }
+
+            mainItem: Loader {
+                id: row
+                sourceComponent: dimRow
+            }
         }
     }
 
-    fullRepresentation: RowLayout {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 16
-        spacing: Kirigami.Units.smallSpacing
+    // Only shown if the user moves the entry into the tray's hidden section
+    fullRepresentation: dimRow
+    onExpandedChanged: if (root.expanded) refresh()
 
-        PlasmaComponents3.Label {
-            text: i18n("Dim:")
-        }
+    Component {
+        id: dimRow
 
-        PlasmaComponents3.Slider {
-            Layout.fillWidth: true
-            from: 0
-            to: 90
-            stepSize: 1
-            value: root.dimOpacity
-            enabled: root.running
-            onMoved: root.setDimOpacity(Math.round(value))
-        }
+        RowLayout {
+            spacing: Kirigami.Units.smallSpacing
 
-        PlasmaComponents3.Label {
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 2
-            horizontalAlignment: Text.AlignRight
-            text: root.running ? i18n("%1%", root.dimOpacity) : i18n("Off")
+            PlasmaComponents3.Switch {
+                checked: root.dimEnabled
+                enabled: root.running
+                onToggled: root.setDimEnabled(checked)
+            }
+
+            PlasmaComponents3.Slider {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                from: 0
+                to: 90
+                stepSize: 1
+                value: root.dimOpacity
+                enabled: root.running
+                onMoved: root.setDimOpacity(Math.round(value))
+            }
+
+            PlasmaComponents3.Label {
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 2
+                horizontalAlignment: Text.AlignRight
+                text: root.running ? i18n("%1%", root.dimOpacity) : i18n("Off")
+            }
         }
     }
 }
