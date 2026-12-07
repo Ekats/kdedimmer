@@ -1,5 +1,5 @@
 Name:           kdedimmer
-Version:        1.1.0
+Version:        1.2.0
 Release:        1%{?dist}
 Summary:        Click-through screen dimmer overlay for KDE Plasma Wayland
 
@@ -38,5 +38,10 @@ systemd user service for autostart.
 %{_datadir}/plasma/plasmoids/org.kde.kdedimmer/
 
 %changelog
+* Tue Dec 08 2026 Ekats <ekkekaha@gmail.com> - 1.2.0-1
+- Native Plasma tray applet replaces the StatusNotifierItem icon
+- Recreate overlays after sleep and on monitor hotplug
+- Keep dimming during Show Desktop and Alt+Tab
+
 * Fri Jul 24 2026 Ekats <ekkekaha@gmail.com> - 1.1.0-1
 - Initial RPM packaging
