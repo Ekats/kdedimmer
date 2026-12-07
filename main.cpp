@@ -15,6 +15,7 @@
 #include <QDBusReply>
 #include <QCommandLineParser>
 #include <QTimer>
+#include <QPointer>
 
 #include <LayerShellQt/Shell>
 #include <LayerShellQt/Window>
@@ -29,12 +30,15 @@
 class DimOverlay : public QWidget {
     Q_OBJECT
 public:
-    DimOverlay(QWidget *parent = nullptr) : QWidget(parent), m_opacity(50) {
+    DimOverlay(QScreen *screen, QWidget *parent = nullptr)
+        : QWidget(parent), m_screen(screen), m_opacity(50) {
         setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_NoSystemBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
         setAutoFillBackground(false);
+        setScreen(screen);
+        setGeometry(screen->geometry());
     }
 
     void setDimOpacity(int opacity) {
@@ -54,7 +58,6 @@ protected:
     void showEvent(QShowEvent *event) override {
         QWidget::showEvent(event);
         configureLayerShell();
-        // Re-apply after surface is fully ready (Wayland resets input region on remap)
         QTimer::singleShot(50, this, &DimOverlay::configureLayerShell);
     }
 
@@ -66,6 +69,8 @@ private:
         auto *lsh = LayerShellQt::Window::get(window);
         if (!lsh) return;
 
+        if (m_screen)
+            lsh->setScreen(m_screen);
         lsh->setLayer(LayerShellQt::Window::LayerOverlay);
         lsh->setAnchors(LayerShellQt::Window::Anchors(
             LayerShellQt::Window::AnchorTop |
@@ -93,6 +98,7 @@ private:
         }
     }
 
+    QPointer<QScreen> m_screen;
     int m_opacity;
 };
 
@@ -187,8 +193,8 @@ class TrayController : public QObject {
     Q_CLASSINFO("D-Bus Interface", DBUS_INTERFACE)
 
 public:
-    TrayController(QList<DimOverlay*> overlays, QObject *parent = nullptr)
-        : QObject(parent), m_overlays(overlays), m_enabled(true), m_opacity(50) {
+    TrayController(QObject *parent = nullptr)
+        : QObject(parent), m_enabled(true), m_opacity(50) {
 
         m_popup = new SliderPopup();
         m_slider = m_popup->slider();
@@ -197,7 +203,6 @@ public:
         m_sni = new KStatusNotifierItem(this);
         m_sni->setIconByName("brightness-low");
         m_sni->setToolTipTitle("Screen Dimmer");
-        m_sni->setToolTipSubTitle(QString("%1 monitors").arg(overlays.size()));
         m_sni->setCategory(KStatusNotifierItem::SystemServices);
         m_sni->setStatus(KStatusNotifierItem::Active);
 
@@ -226,6 +231,16 @@ public:
 
         connect(m_slider, &QSlider::valueChanged, this, &TrayController::onSliderChanged);
         connect(m_toggleAction, &QAction::toggled, this, &TrayController::onToggle);
+
+        // Monitors disappear on suspend and reappear on resume (or hotplug):
+        // recreate overlays once the screen list settles
+        m_rebuildTimer = new QTimer(this);
+        m_rebuildTimer->setSingleShot(true);
+        m_rebuildTimer->setInterval(500);
+        connect(m_rebuildTimer, &QTimer::timeout, this, &TrayController::rebuildOverlays);
+        connect(qApp, &QGuiApplication::screenAdded, m_rebuildTimer, qOverload<>(&QTimer::start));
+        connect(qApp, &QGuiApplication::screenRemoved, m_rebuildTimer, qOverload<>(&QTimer::start));
+        rebuildOverlays();
 
         // Register D-Bus service
         auto bus = QDBusConnection::sessionBus();
@@ -256,6 +271,20 @@ public slots:
     }
 
 private slots:
+    void rebuildOverlays() {
+        qDeleteAll(m_overlays);
+        m_overlays.clear();
+        for (QScreen *screen : QGuiApplication::screens()) {
+            // Qt's placeholder screen (no outputs connected) has no name
+            if (screen->name().isEmpty()) continue;
+            auto *overlay = new DimOverlay(screen);
+            overlay->setDimOpacity(m_opacity);
+            if (m_enabled) overlay->show();
+            m_overlays.append(overlay);
+        }
+        m_sni->setToolTipSubTitle(QString("%1 monitors").arg(m_overlays.size()));
+    }
+
     void onSliderChanged(int value) {
         m_opacity = value;
         for (auto *overlay : m_overlays) {
@@ -289,6 +318,7 @@ private:
     QSlider *m_slider;
     QLabel *m_valueLabel;
     QAction *m_toggleAction;
+    QTimer *m_rebuildTimer;
     bool m_enabled;
     int m_opacity;
 };
@@ -400,16 +430,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    QList<DimOverlay*> overlays;
-
-    for (QScreen *screen : app.screens()) {
-        auto *overlay = new DimOverlay();
-        overlay->setGeometry(screen->geometry());
-        overlay->show();
-        overlays.append(overlay);
-    }
-
-    TrayController controller(overlays);
+    TrayController controller;
 
     return app.exec();
 }
