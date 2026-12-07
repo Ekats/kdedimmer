@@ -9,7 +9,7 @@ license=('GPL-3.0-or-later')
 depends=('qt6-base' 'qt6-wayland' 'layer-shell-qt' 'wayland' 'plasma-workspace')
 makedepends=('cmake')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('163e4f0a1d5353c042cc81642af558d7f2e7ebb26b3d0506ba45d9133e3f49aa')
+sha256sums=('c9739ea1c6cb74f73a856e50d588064b5d6196017732357aa051b6751f227d98')
 
 build() {
     cd "$pkgname-$pkgver"
