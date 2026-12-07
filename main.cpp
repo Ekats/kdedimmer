@@ -2,13 +2,6 @@
 #include <QWidget>
 #include <QPainter>
 #include <QScreen>
-#include <KStatusNotifierItem>
-#include <QMenu>
-#include <QSlider>
-#include <QMouseEvent>
-#include <QLabel>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
 #include <QWindow>
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -102,142 +95,22 @@ private:
     int m_opacity;
 };
 
-class SliderPopup : public QWidget {
-    Q_OBJECT
-public:
-    SliderPopup(QWidget *parent = nullptr) : QWidget(parent) {
-        setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
-        setAttribute(Qt::WA_ShowWithoutActivating);
-        setFixedSize(220, 50);
-
-        auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(8, 8, 8, 8);
-
-        m_slider = new QSlider(Qt::Horizontal);
-        m_slider->setRange(0, 90);
-        m_slider->setValue(50);
-        m_slider->setMinimumWidth(120);
-
-        m_valueLabel = new QLabel("50%");
-        m_valueLabel->setMinimumWidth(35);
-
-        layout->addWidget(new QLabel("Dim:"));
-        layout->addWidget(m_slider);
-        layout->addWidget(m_valueLabel);
-    }
-
-    void showOnScreen(const QPoint &pos) {
-        // Find screen from SNI click coordinates
-        m_screen = nullptr;
-        for (auto *s : QGuiApplication::screens()) {
-            QRect geo = s->geometry();
-            qreal dpr = s->devicePixelRatio();
-            QRect phys(geo.x(), geo.y(),
-                       (int)(geo.width() * dpr), (int)(geo.height() * dpr));
-            if (phys.contains(pos)) {
-                m_screen = s;
-                break;
-            }
-        }
-        if (!m_screen) m_screen = QGuiApplication::primaryScreen();
-
-        if (isVisible()) {
-            hide();
-        } else {
-            show();
-            raise();
-        }
-    }
-
-    QSlider *slider() { return m_slider; }
-    QLabel *valueLabel() { return m_valueLabel; }
-
-protected:
-    void showEvent(QShowEvent *event) override {
-        QWidget::showEvent(event);
-        configureLayerShell();
-    }
-
-    void mousePressEvent(QMouseEvent *event) override {
-        if (!m_slider->geometry().contains(event->pos())) {
-            hide();
-        }
-        QWidget::mousePressEvent(event);
-    }
-
-private:
-    void configureLayerShell() {
-        auto *window = windowHandle();
-        if (!window) return;
-        auto *lsh = LayerShellQt::Window::get(window);
-        if (!lsh) return;
-
-        lsh->setLayer(LayerShellQt::Window::LayerOverlay);
-        lsh->setAnchors(LayerShellQt::Window::Anchors(
-            LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorRight));
-        lsh->setExclusiveZone(0);
-        lsh->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
-
-        lsh->setMargins(QMargins(0, 0, 8, 48));
-        if (m_screen)
-            window->setScreen(m_screen);
-    }
-
-    QSlider *m_slider;
-    QLabel *m_valueLabel;
-    QScreen *m_screen = nullptr;
-};
-
-class TrayController : public QObject {
+// Owns the overlays and exposes them over D-Bus. The tray icon and popup
+// live in the Plasma applet (plasmoid/), which talks to this interface.
+class DimController : public QObject {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", DBUS_INTERFACE)
 
 public:
-    TrayController(QObject *parent = nullptr)
+    DimController(QObject *parent = nullptr)
         : QObject(parent), m_enabled(true), m_opacity(50) {
-
-        m_popup = new SliderPopup();
-        m_slider = m_popup->slider();
-        m_valueLabel = m_popup->valueLabel();
-
-        m_sni = new KStatusNotifierItem(this);
-        m_sni->setIconByName("brightness-low");
-        m_sni->setToolTipTitle("Screen Dimmer");
-        m_sni->setCategory(KStatusNotifierItem::SystemServices);
-        m_sni->setStatus(KStatusNotifierItem::Active);
-
-        // Right-click menu (rendered natively by KDE via DBusMenu)
-        auto *menu = new QMenu();
-        m_toggleAction = menu->addAction("Enabled");
-        m_toggleAction->setCheckable(true);
-        m_toggleAction->setChecked(true);
-        m_sni->setContextMenu(menu);
-
-        // Left-click: show slider popup (pos comes from KDE panel via D-Bus)
-        connect(m_sni, &KStatusNotifierItem::activateRequested, this,
-            [this](bool, const QPoint &pos) {
-                m_popup->showOnScreen(pos);
-            });
-
-        // Middle-click: toggle
-        connect(m_sni, &KStatusNotifierItem::secondaryActivateRequested, this,
-            [this](const QPoint &) { m_toggleAction->toggle(); });
-
-        // Scroll: adjust opacity (scroll up = less dim)
-        connect(m_sni, &KStatusNotifierItem::scrollRequested, this,
-            [this](int delta, Qt::Orientation) {
-                AdjustOpacity(delta > 0 ? -5 : 5);
-            });
-
-        connect(m_slider, &QSlider::valueChanged, this, &TrayController::onSliderChanged);
-        connect(m_toggleAction, &QAction::toggled, this, &TrayController::onToggle);
 
         // Monitors disappear on suspend and reappear on resume (or hotplug):
         // recreate overlays once the screen list settles
         m_rebuildTimer = new QTimer(this);
         m_rebuildTimer->setSingleShot(true);
         m_rebuildTimer->setInterval(500);
-        connect(m_rebuildTimer, &QTimer::timeout, this, &TrayController::rebuildOverlays);
+        connect(m_rebuildTimer, &QTimer::timeout, this, &DimController::rebuildOverlays);
         connect(qApp, &QGuiApplication::screenAdded, m_rebuildTimer, qOverload<>(&QTimer::start));
         connect(qApp, &QGuiApplication::screenRemoved, m_rebuildTimer, qOverload<>(&QTimer::start));
         rebuildOverlays();
@@ -255,7 +128,12 @@ public slots:
 
     void SetOpacity(int value) {
         m_opacity = qBound(0, value, 90);
-        m_slider->setValue(m_opacity);
+        for (auto *overlay : m_overlays) {
+            overlay->setDimOpacity(m_opacity);
+        }
+        if (m_opacity > 0 && !m_enabled) {
+            SetEnabled(true);
+        }
     }
 
     void AdjustOpacity(int delta) {
@@ -263,11 +141,18 @@ public slots:
     }
 
     void SetEnabled(bool enabled) {
-        m_toggleAction->setChecked(enabled);
+        m_enabled = enabled;
+        for (auto *overlay : m_overlays) {
+            if (enabled) {
+                overlay->show();
+            } else {
+                overlay->hide();
+            }
+        }
     }
 
     void Toggle() {
-        m_toggleAction->toggle();
+        SetEnabled(!m_enabled);
     }
 
 private slots:
@@ -282,42 +167,10 @@ private slots:
             if (m_enabled) overlay->show();
             m_overlays.append(overlay);
         }
-        m_sni->setToolTipSubTitle(QString("%1 monitors").arg(m_overlays.size()));
-    }
-
-    void onSliderChanged(int value) {
-        m_opacity = value;
-        for (auto *overlay : m_overlays) {
-            overlay->setDimOpacity(value);
-        }
-        m_valueLabel->setText(QString("%1%").arg(value));
-        if (value > 0 && !m_enabled) {
-            m_enabled = true;
-            m_toggleAction->setChecked(true);
-            for (auto *overlay : m_overlays) {
-                overlay->show();
-            }
-        }
-    }
-
-    void onToggle(bool checked) {
-        m_enabled = checked;
-        for (auto *overlay : m_overlays) {
-            if (checked) {
-                overlay->show();
-            } else {
-                overlay->hide();
-            }
-        }
     }
 
 private:
     QList<DimOverlay*> m_overlays;
-    KStatusNotifierItem *m_sni;
-    SliderPopup *m_popup;
-    QSlider *m_slider;
-    QLabel *m_valueLabel;
-    QAction *m_toggleAction;
     QTimer *m_rebuildTimer;
     bool m_enabled;
     int m_opacity;
@@ -430,7 +283,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    TrayController controller;
+    DimController controller;
 
     return app.exec();
 }

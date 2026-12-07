@@ -7,30 +7,30 @@ A click-through screen dimmer overlay for KDE Plasma Wayland. Adds a transparent
 - Covers all monitors with dark overlay
 - Fully click-through (doesn't intercept mouse/keyboard)
 - Always on top (above panels, fullscreen apps, everything)
-- System tray icon with slider control
+- Native Plasma system tray applet with slider control
 - D-Bus interface for CLI control
 - Systemd user service for autostart
 
 ## Dependencies
 
 - Qt 6 (Widgets, Gui, DBus, WaylandClient)
-- KF6 StatusNotifierItem
 - layer-shell-qt
 - wayland-client
+- Plasma 6 (runtime, for the tray applet)
 
 Arch Linux:
 ```bash
-sudo pacman -S qt6-base qt6-wayland layer-shell-qt wayland kstatusnotifieritem
+sudo pacman -S qt6-base qt6-wayland layer-shell-qt wayland
 ```
 
 Debian/Ubuntu:
 ```bash
-sudo apt install qt6-base-dev qt6-base-private-dev qt6-wayland-dev liblayershellqtinterface-dev libkf6statusnotifieritem-dev libwayland-dev cmake
+sudo apt install qt6-base-dev qt6-base-private-dev qt6-wayland-dev liblayershellqtinterface-dev libwayland-dev cmake
 ```
 
 Fedora:
 ```bash
-sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtwayland-devel layer-shell-qt-devel kf6-kstatusnotifieritem-devel wayland-devel
+sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtwayland-devel layer-shell-qt-devel wayland-devel
 ```
 
 ## Installation
@@ -57,16 +57,19 @@ systemctl --user enable --now kdedimmer
 This will:
 1. Build the project
 2. Install binary to `~/.local/bin/`
-3. Install systemd user service
-4. Enable and start the service
+3. Install the tray applet to `~/.local/share/plasma/plasmoids/`
+4. Install systemd user service
+5. Enable and start the service
 
 ## Usage
 
 ### System Tray
 - Left-click tray icon for slider popup (0-90% opacity)
 - Scroll wheel over tray icon to adjust (up = less dim, down = more dim)
-- Right-click for menu (toggle, quit)
+- Right-click for menu (toggle)
 - Middle-click to toggle on/off
+
+If the icon doesn't appear, enable "Screen Dimmer" in System Tray Settings → Entries.
 
 ### CLI Commands
 
@@ -106,6 +109,7 @@ systemctl --user disable kdedimmer  # Disable autostart
 ```bash
 systemctl --user disable --now kdedimmer
 rm ~/.local/bin/kdedimmer
+rm -r ~/.local/share/plasma/plasmoids/org.kde.kdedimmer
 rm ~/.config/systemd/user/kdedimmer.service
 systemctl --user daemon-reload
 ```

@@ -1,0 +1,23 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "ekkekaha@gmail.com",
+                "Name": "Ekats"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Dim your screens with a click-through overlay",
+        "EnabledByDefault": true,
+        "Icon": "brightness-low",
+        "Id": "org.kde.kdedimmer",
+        "License": "GPL-3.0-or-later",
+        "Name": "Screen Dimmer",
+        "Version": "1.1.0",
+        "Website": "https://github.com/Ekats/kdedimmer"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

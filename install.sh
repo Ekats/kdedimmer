@@ -11,6 +11,11 @@ echo "Installing binary to ~/.local/bin..."
 mkdir -p ~/.local/bin
 cp build/kdedimmer ~/.local/bin/
 
+echo "Installing tray applet..."
+mkdir -p ~/.local/share/plasma/plasmoids
+rm -rf ~/.local/share/plasma/plasmoids/org.kde.kdedimmer
+cp -r plasmoid ~/.local/share/plasma/plasmoids/org.kde.kdedimmer
+
 echo "Installing systemd user service..."
 mkdir -p ~/.config/systemd/user
 sed 's|/usr/bin/kdedimmer|'"$HOME"'/.local/bin/kdedimmer|' kdedimmer.service > ~/.config/systemd/user/kdedimmer.service
