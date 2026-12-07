@@ -64,6 +64,9 @@ private:
 
         if (m_screen)
             lsh->setScreen(m_screen);
+        // KWin types unknown scopes as Normal windows, which Show Desktop
+        // hides and the Alt+Tab highlight fades out; docks are exempt from both
+        lsh->setScope(QStringLiteral("dock"));
         lsh->setLayer(LayerShellQt::Window::LayerOverlay);
         lsh->setAnchors(LayerShellQt::Window::Anchors(
             LayerShellQt::Window::AnchorTop |
