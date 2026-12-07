@@ -126,6 +126,19 @@ PlasmoidItem {
             mainItem: Loader {
                 id: row
                 sourceComponent: dimRow
+                focus: true
+                Keys.onEscapePressed: popup.visible = false
+
+                HoverHandler {
+                    id: hover
+                }
+            }
+
+            // Auto-hide 3s after opening or after the mouse leaves
+            Timer {
+                interval: 3000
+                running: popup.visible && !hover.hovered
+                onTriggered: popup.visible = false
             }
         }
     }
