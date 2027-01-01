@@ -106,7 +106,7 @@ class DimController : public QObject {
 
 public:
     DimController(QObject *parent = nullptr)
-        : QObject(parent), m_enabled(true), m_opacity(50) {
+        : QObject(parent), m_enabled(false), m_opacity(50) {
 
         // Monitors disappear on suspend and reappear on resume (or hotplug):
         // recreate overlays once the screen list settles
